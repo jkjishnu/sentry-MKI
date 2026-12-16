@@ -6,7 +6,7 @@ const input={value:'',addEventListener(){}}
 const elements={'#composer':{contentDocument:{open(){},write(){},close(){},querySelector(){return input}}}}
 function element(){
   return {style:{},dataset:{},children:[],setAttribute(){},addEventListener(){},
-    replaceChildren(...a){this.children=a},append(el){this.children.push(el)},
+    replaceChildren(...a){this.children=a},append(...els){this.children.push(...els)},
     before(el){settings=el},attachShadow(){return root},closest(){return null},
     getBoundingClientRect(){return {width:400,height:300,left:0,top:0,right:400,bottom:300}},
     getContext(){return {drawImage(){}}},toDataURL(){return 'data:image/jpeg;base64,test'}}
@@ -113,3 +113,27 @@ tick()
 assert.match(state(),/Play video/)
 assert.equal(requests.length,8)
 console.log('Chat context, rolling window, held question, automatic resume and replacement player passed')
+// A cut within one clip should leave the original sample clearly identified.
+await step(65000)
+media[0].currentTime=1.6
+response=()=>Response.json({verdict:'Inconclusive',explanation:'Detector score 45%. The signal is mixed.'})
+elements['#retry'].onclick({isTrusted:true})
+await flush()
+const sample=elements['#sample']
+assert.equal(sample.hidden,false)
+assert.equal(sample.children[0].src,'data:image/jpeg;base64,'+requests.at(-1).frames[0].image)
+assert.match(sample.children[1].textContent,/1\.6 s/)
+assert.match(elements['#log'].children[0].textContent,/frame alone/)
+media[0].currentTime=14
+await step(65000)
+assert.equal(requests.length,9)
+assert.match(sample.children[1].textContent,/1\.6 s/)
+assert.equal(elements['#retry'].textContent,'Check current frame')
+elements['#retry'].onclick({isTrusted:true})
+await flush()
+assert.match(sample.children[1].textContent,/14\.0 s/)
+assert.equal(requests.length,10)
+settings.onclick({isTrusted:true})
+assert.equal(sample.hidden,true)
+assert.equal(sample.children.length,0)
+console.log('Frame thumbnail, timestamp across cuts, manual refresh and privacy cleanup passed')

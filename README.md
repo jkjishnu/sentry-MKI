@@ -4,7 +4,7 @@
 
 A convincing clip can slip into class notes before anyone thinks to check it. Sentry watches for visible disclosure labels and, with permission, checks an accessible image or video still in the page. Ask what looks unusual, then follow a suggested source check before citing or sharing.
 
-[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.1](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.1.zip)
+[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.2](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.2.zip)
 
 ## Try it in a minute
 
@@ -19,7 +19,7 @@ The lab embeds the real script and only sees this page. Try up to six local imag
 1. Install [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) and choose its scripts folder.
 2. Download and unzip the package in Files. Move Sentry200.user.js to that folder. Disable older copies.
 3. Enable Userscripts under Safari extensions and allow it on a trusted HTTPS site. Reload and check the script is enabled.
-4. Open the dog, opt in and keep a photo or a playing video in view. Use the numbered selector for galleries. **Scan again** checks a new frame manually. Turn off Vision AI before visiting sensitive content.
+4. Open the dog, opt in and keep a photo or a playing video in view. Use the numbered selector for galleries. **Check current frame** samples the visible moment manually. The thumbnail and timestamp show what chat is referring to. Playback can advance while that frame stays selected. Turn off Vision AI before visiting sensitive content.
 
 ## Reading the result
 

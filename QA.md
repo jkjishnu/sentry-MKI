@@ -34,3 +34,7 @@ Six successful Groq responses and five successful Sightengine responses were rec
 ## Gallery and published downloads
 
 Cloud Chrome loaded 2.1.1 and downloaded both the ZIP (118,446 bytes) and script (162,202 bytes). Its file chooser could not access the browser capture directory, so device file selection is still unverified. Run `node tests/gallery.mjs` for the offline gallery test. It executes the actual inline gallery handler with a simulated DOM and both example JPEGs. It checks preview creation, labels, size and MIME filtering, the six-file cap, replacement and object URL cleanup. It does not exercise native file selection or image decoding.
+
+## 2.1.2 sampled video frame
+
+The offline client regression advances a single video from 1.6 s to 14 s. It verifies that the displayed sample matches the request payload, playback alone does not trigger a rescan, manual sampling refreshes the timestamp and disabling Vision AI removes the preview. Native iPad rendering of this update remains unverified. The 2.1.2 userscript SHA-256 is 48462a745e672f3774bf728fc65e4cb8b06c08e35b3b950c8e7321997a12815f.
