@@ -154,14 +154,14 @@ function showSample(entry){
   const box=$('#sample')
   box.replaceChildren()
   box.hidden=true
-  if(!active?.video||!entry?.sample)return
+  if(!active||!entry?.sample)return
   const {image,time}=entry.sample
   const preview=document.createElement('img')
   preview.alt='Analyzed frame'
   preview.onerror=()=>{preview.hidden=true}
   preview.src='data:image/jpeg;base64,'+image
   const caption=document.createElement('span')
-  caption.textContent='Frame checked at '+time.toFixed(1)+' s\nChat uses this still as the video plays.'
+  caption.textContent=active.video?'Frame checked at '+time.toFixed(1)+' s\nChat uses this still as the video plays.':'Image checked · Chat uses this exact sample.'
   box.append(preview,caption)
   box.hidden=false
 }
@@ -222,17 +222,32 @@ function candidates(){
     if(!eligible(el))continue
     const r=el.getBoundingClientRect()
     const src=el.currentSrc||el.src
-    if(video&&!versions.has(el))versions.set(el,++mediaId)
+    if(video&&!versions.has(el)){
+      versions.set(el,++mediaId)
+      el.addEventListener('emptied',()=>{versions.set(el,++mediaId)})
+      el.addEventListener('loadstart',()=>{versions.set(el,++mediaId)})
+    }
     const key=video?'v'+versions.get(el)+':'+src:'i:'+src
     if(list.some(x=>x.key===key))continue
     if(!numbers.has(key))numbers.set(key,++serial)
     if(numbers.size>150)numbers.delete(numbers.keys().next().value)
     const title=(video?'Video ':'Image ')+'#'+numbers.get(key)
-    const rank=(video&&!el.paused?1e8:0)+Math.min(innerWidth,r.width)*Math.min(innerHeight,r.height)/(1+Math.abs(r.top+r.height/2-innerHeight/2)/innerHeight)
+    const left=Math.max(0,r.left),right=Math.min(innerWidth,r.right),top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom)
+    const area=(right-left)*(bottom-top)
+    let hits=0, probes=0
+    if(typeof document.elementsFromPoint==='function'){
+      for(const fx of [.2,.5,.8])for(const fy of [.2,.5,.8]){
+        const stack=document.elementsFromPoint(left+(right-left)*fx,top+(bottom-top)*fy)
+        const front=stack.find(n=>n.tagName==='VIDEO'||n.tagName==='IMG')
+        probes++;if(front===el)hits++
+      }
+      if(!hits)continue
+    }
+    const rank=area*(probes?hits/probes:1)*(video&&!el.paused?1.25:1)/(1+Math.abs((top+bottom)/2-innerHeight/2)/innerHeight)
     list.push({el,key,title,video,rank})
-    if(list.length>=24)break
+    // Rank all eligible media before limiting the displayed choices.
   }
-  return list.sort((a,b)=>b.rank-a.rank)
+  return list.sort((a,b)=>b.rank-a.rank).slice(0,24)
 }
 function current(list){
   const pick=list.find(x=>x.key===chosen)
@@ -317,6 +332,7 @@ async function run(x,question=''){
     if(!valid(x,c))return
     if(c.signal.aborted)throw Error()
     if(!sample?.image)throw Error()
+    if(!question)showSample({sample})
     sent=true
     if(!question){count++; nextAuto=now()+22000}
     const data=await request(x,sample,c,question)
