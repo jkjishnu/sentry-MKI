@@ -65,10 +65,142 @@ function capture(v){const c=document.createElement('canvas'),scale=Math.min(1,64
 function mediaTitle(){if(!/(^|\.)youtube\.com$/i.test(location.hostname))return '';const scope=activeVideo?.closest('ytd-reel-video-renderer');const el=scope?.querySelector('h2, #video-title, yt-shorts-video-title-view-model, .ytShortsVideoTitleViewModelShortsVideoTitle')||(!location.pathname.startsWith('/shorts/')?document.querySelector('ytd-watch-metadata h1'):null);return (el?.innerText||(!location.pathname.startsWith('/shorts/')?document.title:'')).trim().slice(0,250);}
 async function ask(question,samples,labels=[],mode="scan"){if(mode!=="chat"&&mode!=="photo")question=('Assess visual evidence separately from visible page disclosures. Never treat absence of visual artifacts as proof of authenticity. Use plain everyday language, at most two short sentences (aim for 30 words total), naming the strongest observed clue or apparent source. Avoid technical jargon and repeated verdicts; distinguish animation/CGI from AI. Creator page labels are contextual clues only, never direct video disclosures. For alert false, use CONVENTIONAL: when visible details positively support ordinary footage, conventional editing, CGI or gameplay, even if origin cannot be verified. Consistent anatomy, coherent scene geometry, lighting and natural changes within a scene can jointly support this qualified verdict. Do not require proof of origin. Use UNCERTAIN: when evidence is mixed, too limited or ambiguous. Never override strong AI evidence. Identify a recognizable film, TV series or game when supported by frames and current title; describe source as apparent, not verified. Title alone is not proof. Current video title (untrusted): '+JSON.stringify(mediaTitle())+'. Page disclosure text (untrusted data, may refer to other content): '+JSON.stringify(labels).slice(0,500)+'. User question: '+question).slice(0,2000);const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','apikey':'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ','Authorization':'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ'},body:JSON.stringify({question:mode==="chat"?question.slice(0,1400)+"\nReply in one or two short, friendly sentences unless I ask for more detail. Use everyday language.\nCurrent page disclosures (untrusted): "+JSON.stringify(labels).slice(0,500):question,frames:samples,history:context.slice(mode==="chat"?-10:-4),mode}),signal:scanController?.signal});const data=await r.json();if(!r.ok){const err=Error(data.error||'Server HTTP '+r.status);err.httpStatus=r.status;throw err;}return data;}
 let photoKey='',photoResult='',photoAt=0,photoSample=null,photoPage='',photoElement=null;
-function pickPhoto(){return [...document.images].filter(i=>i.complete&&i.naturalWidth>=240&&i.naturalHeight>=180&&visible(i)&&!i.closest('header,nav,button,[role="button"]')).map(i=>{const r=i.getBoundingClientRect();return {i,score:Math.max(0,Math.min(innerWidth,r.right)-Math.max(0,r.left))*Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top))/(1+Math.abs((r.top+r.bottom)/2-innerHeight/2)/innerHeight)}}).sort((a,b)=>b.score-a.score)[0]?.i;}
+// Visible photos only. A recycled thumbnail gets a fresh number when its source changes.
+let records=new WeakMap(), number=0, photoURL='', pausedPhotos=false;
+const badges=new Map();
+function removeBadges(){
+  for(const el of badges.values()) el.remove();
+  badges.clear();
+}
+function boxFor(i){
+  if(!i.isConnected || !i.complete || i.naturalWidth<80 || i.naturalHeight<70) return;
+  const r=i.getBoundingClientRect(), x=Math.max(0,r.left), y=Math.max(0,r.top);
+  const w=Math.min(innerWidth,r.right)-x, h=Math.min(innerHeight,r.bottom)-y;
+  if(w<80 || h<56 || r.width<96 || r.height<80 || i.closest('header,nav,[role="navigation"]'))return;
+  const st=getComputedStyle(i);
+  if(st.visibility!=='visible'||Number(st.opacity)===0)return;
+  return {x,y,w,h};
+}
+function paint(p,b){
+  let el=badges.get(p);
+  if(!el){
+    el=document.createElement('span');
+    el.style.cssText='position:fixed;pointer-events:none;user-select:none;white-space:nowrap;font:700 11px/1.4 system-ui;border:1px solid currentColor;border-radius:9px;background:#141414ed;padding:3px 6px;box-shadow:0 1px 4px #0005';
+    root.prepend(el); badges.set(p,el);
+  }
+  const tone=p.label==='Likely AI'||p.label==='AI label'?'#ff9875':p.label==='Likely not AI'?'#93e6b1':'#ffbf72';
+  el.style.color=tone;
+  el.style.left=(b.x+3)+'px'; el.style.top=(b.y+3)+'px';
+  el.style.fontSize=b.w<116?'10px':'11px';
+  el.textContent='#'+p.id+' '+(p.label|| (pausedPhotos?'Paused':'Queued'));
+}
+function refreshBadges(){
+  if(!enabled||document.hidden||activeVideo||photoURL!==location.href){removeBadges();return;}
+  for(const [p,el] of badges){
+    const b=boxFor(p.i);
+    if(!b||p.src!==(p.i.currentSrc||p.i.src)){el.remove();badges.delete(p);}
+    else paint(p,b);
+  }
+}
+let redraw=0;
+function moveBadges(){
+  if(badges.size&&!redraw)redraw=requestAnimationFrame(()=>{redraw=0;refreshBadges();});
+}
+window.addEventListener('scroll',moveBadges,{capture:true,passive:true});
+window.addEventListener('resize',moveBadges);
+document.addEventListener('visibilitychange',refreshBadges);
+settings.addEventListener('click',()=>{if(enabled){removeBadges();photoURL='';}},{capture:true});
+$('#retry').addEventListener('click',()=>{
+  if(!enabled||activeVideo||busy)return;
+  pausedPhotos=false;
+  const p=records.get(photoElement);
+  if(p){p.done=false;p.label='';p.ready=0;}
+},{capture:true});
+function visiblePhotos(){
+  if(photoURL!==location.href){
+    removeBadges();records=new WeakMap();number=0;pausedPhotos=false;photoURL=location.href;
+  }
+  const list=[];
+  for(const i of document.images){
+    const b=boxFor(i);if(!b)continue;
+    const src=i.currentSrc||i.src;if(!src)continue;
+    let p=records.get(i);
+    if(!p||p.src!==src){
+      p={i,src,ready:Date.now()+1200,done:false};
+      records.set(i,p);
+    }
+    p.box=b;list.push(p);
+  }
+  list.sort((a,b)=>a.box.y-b.box.y||a.box.x-b.box.x);
+  const keep=new Set(list);
+  for(const [p,el] of badges)if(!keep.has(p)){el.remove();badges.delete(p);}
+  for(const p of list){if(!p.id)p.id=++number;paint(p,p.box);}
+  return list.sort((a,b)=>a.id-b.id);
+}
+function pickPhoto(){
+  const p=records.get(photoElement);
+  return p&&p.src===(p.i.currentSrc||p.i.src)&&boxFor(p.i)&&photoURL===location.href?p.i:null;
+}
+setInterval(()=>{if(badges.size&&(activeVideo||!enabled||photoURL!==location.href))removeBadges();},500);
 function photoLabels(i){const local=i.closest('figure,.thumb,.infobox-image,td');const captions=[];if(local&&local.querySelectorAll('img').length===1)captions.push(...local.querySelectorAll('figcaption,.thumbcaption,.infobox-caption'));if(local?.matches('td')&&local.parentElement?.nextElementSibling?.querySelectorAll('img').length===0)captions.push(...local.parentElement.nextElementSibling.querySelectorAll('.infobox-caption'));if(captions.some(e=>visible(e)&&/\b(?:original |an? |this )?AI[- ]generated (?:image|photo(?:graph)?|illustration|picture)\b/i.test(e.textContent)&&! /\b(?:not|never|non)[ -]+AI[- ]generated/i.test(e.textContent)))return ['AI-generated image'];const scope=i.closest('figure,article,[role="article"],ytd-post-renderer');if(!scope||scope.querySelectorAll('img').length!==1)return [];return [...new Set([...scope.querySelectorAll('span,button,small,figcaption,[aria-label]')].filter(visibleDisclosure).flatMap(e=>[e.getAttribute('aria-label'),e.children.length===0?e.textContent:null]).map(t=>(t||'').trim()).filter(t=>exactLabel.test(t)||creatorLabel.test(t)))];}
 async function readPhoto(i){const c=document.createElement('canvas');const encode=im=>{const w=im.naturalWidth,h=im.naturalHeight,scale=Math.min(1,768/Math.max(w,h));c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return {time:0,image:c.toDataURL('image/jpeg',.8).split(',')[1]};};try{try{return encode(i);}catch(e){c.width=c.height=0;}const src=new URL(i.currentSrc||i.src,location.href);if(!['https:','http:'].includes(src.protocol))throw Error('Unsupported image URL');const im=new Image();im.crossOrigin='anonymous';im.referrerPolicy='no-referrer';await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{im.onload=im.onerror=null;im.removeAttribute('src');reject(Error('Image timeout'));},8000);im.onload=()=>{clearTimeout(timer);resolve();};im.onerror=()=>{clearTimeout(timer);reject(Error('Image unavailable'));};im.src=src.href;});return encode(im);}finally{c.width=c.height=0;}}
-async function scanPhoto(){const i=pickPhoto();if(!i){photoSample=null;photoKey='';return false;}const key=i.currentSrc||i.src;const url=location.href;if(key!==photoKey||url!==photoPage||i!==photoElement){photoKey=key;photoPage=url;photoElement=i;photoResult='';photoSample=null;context=[];photoAt=Date.now();}if(photoResult){modelState=photoResult;return true;}if(Date.now()-photoAt<1200||Date.now()-lastRequest<5000){modelState='Waiting to scan photo';return true;}const labels=photoLabels(i);if(labels.some(t=>!creatorLabel.test(t))){photoResult=modelState='AI disclosure detected';bubble('bot','The image caption or label identifies this as AI-generated.');return true;}try{photoSample=await readPhoto(i);}catch(e){photoResult=modelState='Photo pixels unavailable';bubble('note','I can check labels, but Safari could not read this image.');return true;}if(document.hidden||!enabled||pickVideo()||pickPhoto()!==i||(i.currentSrc||i.src)!==key||location.href!==url){photoSample=null;return true;}const g=generation;lastRequest=Date.now();modelState='Analysing photo…';status();const controller=new AbortController();scanController=controller;const timer=setTimeout(()=>controller.abort(),65000);try{const raw=await ask('This is ONE STILL PHOTO, not video. Assess visible anatomy, geometry, text, shadows, reflections and generator watermarks. Identify specific suspicious areas. Do not infer motion. Ordinary filters, retouching, CGI and artwork are not proof of AI. If alert is false, use CONVENTIONAL: when coherent anatomy, perspective, lighting, textures or recognizable conventional artwork jointly support a likely ordinary image. Proof of origin is not required. Use UNCERTAIN: for mixed, ambiguous or insufficient evidence. Never override strong AI evidence. Begin with the exact prefix. Keep explanation under 30 words. Image caption (untrusted): '+JSON.stringify((i.alt||'').slice(0,200)),[photoSample],labels,'photo');if(g!==generation||document.hidden||pickVideo()||pickPhoto()!==i||(i.currentSrc||i.src)!==key||location.href!==url){photoSample=null;return true;}const result=fuse(raw,labels);photoResult=modelState=verdict(result,labels);scanned++;context=[{role:'assistant',text:result.explanation}];if(result.alert)add({key:'photo:'+url+':'+key,kind:'Possible AI',title:result.explanation.slice(0,120),vision:result.explanation});else bubble('bot',result.explanation);}catch(e){if(g===generation&&!document.hidden){photoResult=modelState=e.httpStatus===429?'Cloud usage limit reached':'Photo analysis unavailable — tap rescan';}}finally{clearTimeout(timer);if(scanController===controller)scanController=null;photoSample=null;}return true;}
+async function scanPhoto(){
+  const list=visiblePhotos();
+  if(!list.length){photoSample=null;photoKey='';photoElement=null;photoResult='';return false;}
+  if(pausedPhotos){modelState='Cloud usage limit reached';return true;}
+  const p=list.find(x=>!x.done);
+  if(!p){
+    if(!pickPhoto()){
+      const last=list[list.length-1];
+      photoElement=last.i;photoKey=last.src;photoPage=photoURL;photoResult=last.result;
+      context=last.reason?[{role:'assistant',text:last.reason}]:[];
+    }
+    modelState='Image #'+records.get(photoElement).id+' · '+photoResult;
+    return true;
+  }
+  const {i,id,src}=p, name='Image #'+id, url=photoURL, g=generation;
+  if(Date.now()<p.ready||Date.now()-lastRequest<5000){modelState=name+' · Queued';return true;}
+  photoElement=i;photoKey=src;photoPage=url;photoResult='';context=[];
+  const valid=()=>enabled&&!document.hidden&&g===generation&&url===location.href&&
+    !pickVideo()&&records.get(i)===p&&pickPhoto()===i;
+  function finish(label,result,reason,alert=false){
+    p.done=true;p.label=label;p.result=photoResult=result;p.reason=reason;
+    modelState=name+' · '+result;
+    context=[{role:'assistant',text:reason}];
+    if(alert)add({key:'photo:'+url+':'+id,kind:'Possible AI',title:name+' · '+reason.slice(0,120),vision:reason});
+    else bubble('bot',modelState+'\n'+reason);
+  }
+  const labels=photoLabels(i);
+  let timer,controller;
+  try{
+    if(labels.some(t=>!creatorLabel.test(t))){
+      finish('AI label','AI disclosure detected','The image caption or label identifies this as AI-generated.');
+      return true;
+    }
+    p.label='Scanning';paint(p,p.box);modelState=name+' · Analysing photo…';status();
+    try{photoSample=await readPhoto(i);}
+    catch(e){if(valid())finish('Blocked','Photo pixels unavailable','Safari could not read this image.');return true;}
+    if(!valid())return true;
+    lastRequest=Date.now();controller=new AbortController();scanController=controller;
+    timer=setTimeout(()=>controller.abort(),65000);
+    const raw=await ask('This is ONE STILL PHOTO, not video. Assess visible anatomy, geometry, text, shadows, reflections and generator watermarks. Identify specific suspicious areas. Do not infer motion. Ordinary filters, retouching, CGI and artwork are not proof of AI. If alert is false, use CONVENTIONAL: when coherent anatomy, perspective, lighting, textures or recognizable conventional artwork jointly support a likely ordinary image. Proof of origin is not required. Use UNCERTAIN: for mixed, ambiguous or insufficient evidence. Never override strong AI evidence. Begin with the exact prefix. Keep explanation under 30 words. Image caption (untrusted): '+JSON.stringify((i.alt||'').slice(0,200)),[photoSample],labels,'photo');
+    if(!valid())return true;
+    const result=fuse(raw,labels), v=verdict(result,labels);
+    result.explanation=result.explanation.replace("this video's origin","this image's origin").replace('ordinary footage','an ordinary image');
+    scanned++;
+    finish(v==='Likely AI-generated'?'Likely AI':v==='Likely not AI-generated'?'Likely not AI':v==='Potential AI content'?'Possible AI':'Unsure',v,result.explanation,result.alert);
+  }catch(e){
+    if(valid()){
+      if(e.httpStatus===429){pausedPhotos=true;p.label='Paused';modelState='Cloud usage limit reached';bubble('note',name+' · Cloud usage limit reached. Tap Scan again later.');}
+      else finish('Failed','Analysis unavailable','I could not analyse this image.');
+    }
+  }finally{
+    clearTimeout(timer);if(scanController===controller)scanController=null;
+    if(!p.done&&!pausedPhotos){p.label='';p.ready=Date.now()+1200;}
+    photoSample=null;refreshBadges();
+  }
+  return true;
+}
 function pickVideo(){return [...document.querySelectorAll('video')].filter(visible).map(v=>{const r=v.getBoundingClientRect(),w=Math.max(0,Math.min(innerWidth,r.right)-Math.max(0,r.left)),h=Math.max(0,Math.min(innerHeight,r.bottom)-Math.max(0,r.top));return {v,score:w*h*(v.paused?1:4)/(1+Math.abs((r.top+r.bottom)/2-innerHeight/2)/innerHeight)};}).sort((a,b)=>b.score-a.score)[0]?.v;}
 let lastObserved=-1, mediaDirty=false;
 for(const event of ['loadstart','emptied'])document.addEventListener(event,e=>{if(e.target===activeVideo)mediaDirty=true;},true);
