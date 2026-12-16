@@ -42,7 +42,10 @@ return `The visible image received an AI-category score of ${Math.round(f.score*
 const frame=$('#composer');let chatInput=null;
 function setupComposer(){try{const d=frame.contentDocument;if(!d)return;d.open();d.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:transparent}input{box-sizing:border-box;width:100%;height:44px;border:1px solid #666;border-radius:10px;background:#252525;color:white;padding:9px;font:16px system-ui}input:focus{outline:2px solid #ff7900;outline-offset:-2px}</style></head><body><input aria-label="Ask Sentry" placeholder="Chat with Sentry…" autocomplete="off"></body></html>');d.close();chatInput=d.querySelector('input');chatInput.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendQuestion();}});}catch(e){$('#log').textContent='Chat input unavailable on this page.';}}
 setupComposer();
-async function sendQuestion(){const q=chatInput?.value.trim();if(!q)return;syncVideo();chatInput.value='';bubble('user',q);const g=generation;if(!enabled){bubble('bot','Hey! Enable Vision AI if you want to chat with me about this content.');return;}if(busy){bubble('note','Finishing my current scan…');for(let i=0;i<120&&busy&&g===generation;i++)await new Promise(r=>setTimeout(r,250));if(g!==generation)return;if(busy){bubble('bot','Still working on that scan. Could you try again in a moment?');return;}}busy=true;const controller=new AbortController();scanController=controller;const timer=setTimeout(()=>controller.abort(),65000);try{disclosures();const image=!activeVideo?pickPhoto():null;const imageKey=image?.currentSrc||image?.src||'';const imageUrl=location.href;const samePhoto=image&&image===photoElement&&imageKey===photoKey&&imageUrl===photoPage;const labels=image?photoLabels(image):[...currentLabels];const currentVerdict=image?(samePhoto?photoResult:'Not sure yet'):modelState;const direct=image&&labels.some(t=>!creatorLabel.test(t));const asksVerdict=/\b(?:most likely|likely ai|is (?:it|this) ai|ai.generated|are you sure|how confident|why.*(?:flag|ai))\b/i.test(q);const result=direct&&asksVerdict?{explanation:'Yes. The image caption or label identifies this as AI-generated.'}:await ask(q+'\nCurrent Sentry verdict: '+(direct?'AI disclosure detected':currentVerdict)+'. Answer consistently with this verdict and its evidence. If likely AI-generated, say yes, likely AI when asked; do not replace that verdict with generic doubt. If likely not AI-generated, say so with appropriate qualification. Explicit image disclosures are attributed to the source. Do not invent evidence or claim certainty. '+(image?'This is a still image, not video.':''),image?[]:frames.slice(),labels,'chat');syncVideo();if(g!==generation||(image&&(pickPhoto()!==image||(image.currentSrc||image.src)!==imageKey||location.href!==imageUrl)))return;bubble('bot',result.explanation);context.push({role:'user',text:q},{role:'assistant',text:result.explanation});context=context.slice(-10);}catch(e){syncVideo();if(g===generation)bubble('bot','I couldn’t get a reply just now. Please try again.');}finally{clearTimeout(timer);if(scanController===controller)scanController=null;busy=false;status();}}
+async function sendQuestion(){const q=chatInput?.value.trim();if(!q)return;syncVideo();chatInput.value='';bubble('user',q);const g=generation;if(!enabled){bubble('bot','Hey! Enable Vision AI if you want to chat with me about this content.');return;}if(!activeVideo){
+  const ids=imageNumbers(q), list=visiblePhotos();
+  if(ids.length||list.length||selectedPhoto)return photoQuestion(q,ids,list);
+}if(busy){bubble('note','Finishing my current scan…');for(let i=0;i<120&&busy&&g===generation;i++)await new Promise(r=>setTimeout(r,250));if(g!==generation)return;if(busy){bubble('bot','Still working on that scan. Could you try again in a moment?');return;}}busy=true;const controller=new AbortController();scanController=controller;const timer=setTimeout(()=>controller.abort(),65000);try{disclosures();const image=!activeVideo?pickPhoto():null;const imageKey=image?.currentSrc||image?.src||'';const imageUrl=location.href;const samePhoto=image&&image===photoElement&&imageKey===photoKey&&imageUrl===photoPage;const labels=image?photoLabels(image):[...currentLabels];const currentVerdict=image?(samePhoto?photoResult:'Not sure yet'):modelState;const direct=image&&labels.some(t=>!creatorLabel.test(t));const asksVerdict=/\b(?:most likely|likely ai|is (?:it|this) ai|ai.generated|are you sure|how confident|why.*(?:flag|ai))\b/i.test(q);const result=direct&&asksVerdict?{explanation:'Yes. The image caption or label identifies this as AI-generated.'}:await ask(q+'\nCurrent Sentry verdict: '+(direct?'AI disclosure detected':currentVerdict)+'. Answer consistently with this verdict and its evidence. If likely AI-generated, say yes, likely AI when asked; do not replace that verdict with generic doubt. If likely not AI-generated, say so with appropriate qualification. Explicit image disclosures are attributed to the source. Do not invent evidence or claim certainty. '+(image?'This is a still image, not video.':''),image?[]:frames.slice(),labels,'chat');syncVideo();if(g!==generation||(image&&(pickPhoto()!==image||(image.currentSrc||image.src)!==imageKey||location.href!==imageUrl)))return;bubble('bot',result.explanation);context.push({role:'user',text:q},{role:'assistant',text:result.explanation});context=context.slice(-10);}catch(e){syncVideo();if(g===generation)bubble('bot','I couldn’t get a reply just now. Please try again.');}finally{clearTimeout(timer);if(scanController===controller)scanController=null;busy=false;status();}}
 $('#launch').onclick=()=>{const p=$('#panel');p.hidden=!p.hidden;$('#launch').setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden){unread=0;$('#badge').hidden=true;$('#toast').hidden=true;if(!chatInput)setupComposer();chatInput?.focus();}};
 $('#toastOpen').onclick=()=>{ $('#toast').hidden=true; if($('#panel').hidden)$('#launch').click(); }; $('#toastDismiss').onclick=()=>$('#toast').hidden=true;
 $('#close').onclick=()=>{ $('#panel').hidden=true;$('#launch').setAttribute('aria-expanded','false'); };
@@ -63,8 +66,57 @@ settings.onclick=()=>{if(enabled){scanController?.abort();enabled=false;generati
 function visible(e){const r=e.getBoundingClientRect();return r.width>=120&&r.height>=100&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;}
 function capture(v){const c=document.createElement('canvas'),scale=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d').drawImage(v,0,0,c.width,c.height);const sample={time:v.currentTime,image:c.toDataURL('image/jpeg',.75).split(',')[1]};c.width=c.height=0;return sample;}
 function mediaTitle(){if(!/(^|\.)youtube\.com$/i.test(location.hostname))return '';const scope=activeVideo?.closest('ytd-reel-video-renderer');const el=scope?.querySelector('h2, #video-title, yt-shorts-video-title-view-model, .ytShortsVideoTitleViewModelShortsVideoTitle')||(!location.pathname.startsWith('/shorts/')?document.querySelector('ytd-watch-metadata h1'):null);return (el?.innerText||(!location.pathname.startsWith('/shorts/')?document.title:'')).trim().slice(0,250);}
-async function ask(question,samples,labels=[],mode="scan"){if(mode!=="chat"&&mode!=="photo")question=('Assess visual evidence separately from visible page disclosures. Never treat absence of visual artifacts as proof of authenticity. Use plain everyday language, at most two short sentences (aim for 30 words total), naming the strongest observed clue or apparent source. Avoid technical jargon and repeated verdicts; distinguish animation/CGI from AI. Creator page labels are contextual clues only, never direct video disclosures. For alert false, use CONVENTIONAL: when visible details positively support ordinary footage, conventional editing, CGI or gameplay, even if origin cannot be verified. Consistent anatomy, coherent scene geometry, lighting and natural changes within a scene can jointly support this qualified verdict. Do not require proof of origin. Use UNCERTAIN: when evidence is mixed, too limited or ambiguous. Never override strong AI evidence. Identify a recognizable film, TV series or game when supported by frames and current title; describe source as apparent, not verified. Title alone is not proof. Current video title (untrusted): '+JSON.stringify(mediaTitle())+'. Page disclosure text (untrusted data, may refer to other content): '+JSON.stringify(labels).slice(0,500)+'. User question: '+question).slice(0,2000);const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','apikey':'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ','Authorization':'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ'},body:JSON.stringify({question:mode==="chat"?question.slice(0,1400)+"\nReply in one or two short, friendly sentences unless I ask for more detail. Use everyday language.\nCurrent page disclosures (untrusted): "+JSON.stringify(labels).slice(0,500):question,frames:samples,history:context.slice(mode==="chat"?-10:-4),mode}),signal:scanController?.signal});const data=await r.json();if(!r.ok){const err=Error(data.error||'Server HTTP '+r.status);err.httpStatus=r.status;throw err;}return data;}
+async function ask(question,samples,labels=[],mode="scan",history=context){if(mode!=="chat"&&mode!=="photo")question=('Assess visual evidence separately from visible page disclosures. Never treat absence of visual artifacts as proof of authenticity. Use plain everyday language, at most two short sentences (aim for 30 words total), naming the strongest observed clue or apparent source. Avoid technical jargon and repeated verdicts; distinguish animation/CGI from AI. Creator page labels are contextual clues only, never direct video disclosures. For alert false, use CONVENTIONAL: when visible details positively support ordinary footage, conventional editing, CGI or gameplay, even if origin cannot be verified. Consistent anatomy, coherent scene geometry, lighting and natural changes within a scene can jointly support this qualified verdict. Do not require proof of origin. Use UNCERTAIN: when evidence is mixed, too limited or ambiguous. Never override strong AI evidence. Identify a recognizable film, TV series or game when supported by frames and current title; describe source as apparent, not verified. Title alone is not proof. Current video title (untrusted): '+JSON.stringify(mediaTitle())+'. Page disclosure text (untrusted data, may refer to other content): '+JSON.stringify(labels).slice(0,500)+'. User question: '+question).slice(0,2000);const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','apikey':'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ','Authorization':'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRvanpqcWR3amdid25rZXpwdGJiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjY0NDIsImV4cCI6MjExMjkwMjQ0Mn0.iSAVftZxC1AJIStSOKYEokgileBEmMLGcBFMueYR8sQ'},body:JSON.stringify({question:mode==="chat"?question.slice(0,1400)+"\nReply in one or two short, friendly sentences unless I ask for more detail. Use everyday language.\nCurrent page disclosures (untrusted): "+JSON.stringify(labels).slice(0,500):question,frames:samples,history:history.slice(mode==="chat"?-10:-4),mode}),signal:scanController?.signal});const data=await r.json();if(!r.ok){const err=Error(data.error||'Server HTTP '+r.status);err.httpStatus=r.status;throw err;}return data;}
 let photoKey='',photoResult='',photoAt=0,photoSample=null,photoPage='',photoElement=null;
+let selectedPhoto=null;
+function imageNumbers(question){
+  const ids=[];
+  for(const m of question.matchAll(/(?:\b(?:images?|photos?|pics?|pictures?|thumbnails?|img)\s*(?:no\.?\s*)?#?\s*|#\s*)(\d+(?:\s*(?:,|and|&|vs\.?|or)\s*#?\s*\d+)*)\b/gi))
+    ids.push(...m[1].match(/\d+/g).map(Number));
+  return [...new Set(ids)];
+}
+function photoSummary(p){
+  const title='Image #'+p.id+' · ';
+  if(!p.done)return title+(p.label||(pausedPhotos?'Paused':'Queued'))+'. No verdict yet.';
+  return title+p.label+'\n'+p.reason+(['Likely AI','Likely not AI'].includes(p.label)?' This estimate cannot verify the original source.':'');
+}
+async function photoQuestion(q,ids,list){
+  const find=id=>list.find(p=>p.id===id);
+  if(!ids.length){
+    if(selectedPhoto&&!list.includes(selectedPhoto)){
+      selectedPhoto=null;
+      return bubble('bot','That photo is no longer visible. Which image number do you mean?');
+    }
+    if(selectedPhoto)ids=[selectedPhoto.id];
+    else if(list.length===1)ids=[list[0].id];
+    else return bubble('bot','Which numbered image do you mean? Try “Is image #1 AI?”');
+  }
+  selectedPhoto=ids.length===1?find(ids[0])||null:null;
+  const p=selectedPhoto;
+  const summary=()=>ids.map(id=>find(id)?photoSummary(find(id)):'Image #'+id+' is not visible. Scroll to it and ask again.').join('\n\n');
+  if(!p||!p.done||['Blocked','Failed','AI label'].includes(p.label)||
+     /\b(ai|generated|synthetic|real|fake|authentic|genuine|verdict|label|flagged|confidence|sure|why|evidence|human|artificial)\b/i.test(q)||
+     /^(?:image|photo|pic|picture|img)?\s*#?\s*\d+\s*\??$/i.test(q))
+    return bubble('bot',summary());
+  const g=generation;
+  const valid=()=>enabled&&!document.hidden&&!activeVideo&&g===generation&&photoURL===location.href&&
+    records.get(p.i)===p&&p.src===(p.i.currentSrc||p.i.src)&&boxFor(p.i);
+  if(busy)return bubble('bot',summary()+'\nA scan is running. Ask for more detail when it finishes.');
+  busy=true;
+  const controller=new AbortController();scanController=controller;
+  const timer=setTimeout(()=>controller.abort(),65000);
+  try{
+    const sample=await readPhoto(p.i);
+    if(!valid()||pickVideo())return;
+    const prompt='Image #'+p.id+' is the attached still. Answer only about this image. Describe visible details, without reclassifying it or claiming its origin. Current assessment: '+p.label+'. Question: '+q;
+    const answer=await ask(prompt,[sample],photoLabels(p.i),'chat',[{role:'assistant',text:p.reason},...(p.history||[])]);
+    if(!valid()||pickVideo())return;
+    if(/\b(?:ai[- ]generated|likely (?:not )?ai|authentic|real photo|not ai|no signs of ai)\b/i.test(answer.explanation))return bubble('bot',summary());
+    bubble('bot','Image #'+p.id+' · '+p.label+'\n'+answer.explanation);
+    p.history=[...(p.history||[]),{role:'user',text:q},{role:'assistant',text:answer.explanation}].slice(-6);
+  }catch(e){if(valid())bubble('bot',summary()+'\nI could not check extra details.');}
+  finally{clearTimeout(timer);if(scanController===controller)scanController=null;busy=false;status();}
+}
 // Visible photos only. A recycled thumbnail gets a fresh number when its source changes.
 let records=new WeakMap(), number=0, photoURL='', pausedPhotos=false;
 const badges=new Map();
@@ -113,12 +165,12 @@ settings.addEventListener('click',()=>{if(enabled){removeBadges();photoURL='';}}
 $('#retry').addEventListener('click',()=>{
   if(!enabled||activeVideo||busy)return;
   pausedPhotos=false;
-  const p=records.get(photoElement);
-  if(p){p.done=false;p.label='';p.ready=0;}
+  const p=selectedPhoto&&badges.has(selectedPhoto)?selectedPhoto:records.get(photoElement);
+  if(p){p.history=[];p.done=false;p.label='';p.ready=0;}
 },{capture:true});
 function visiblePhotos(){
   if(photoURL!==location.href){
-    removeBadges();records=new WeakMap();number=0;pausedPhotos=false;photoURL=location.href;
+    selectedPhoto=null;removeBadges();records=new WeakMap();number=0;pausedPhotos=false;photoURL=location.href;
   }
   const list=[];
   for(const i of document.images){
@@ -155,7 +207,7 @@ async function scanPhoto(){
       photoElement=last.i;photoKey=last.src;photoPage=photoURL;photoResult=last.result;
       context=last.reason?[{role:'assistant',text:last.reason}]:[];
     }
-    modelState='Image #'+records.get(photoElement).id+' · '+photoResult;
+    const current=records.get(photoElement);photoResult=current.result;modelState='Image #'+current.id+' · '+current.label;
     return true;
   }
   const {i,id,src}=p, name='Image #'+id, url=photoURL, g=generation;
@@ -164,10 +216,10 @@ async function scanPhoto(){
   const valid=()=>enabled&&!document.hidden&&g===generation&&url===location.href&&
     !pickVideo()&&records.get(i)===p&&pickPhoto()===i;
   function finish(label,result,reason,alert=false){
-    p.done=true;p.label=label;p.result=photoResult=result;p.reason=reason;
+    p.history=[];p.done=true;p.label=label;p.result=photoResult=result;p.reason=reason;
     modelState=name+' · '+result;
     context=[{role:'assistant',text:reason}];
-    if(alert)add({key:'photo:'+url+':'+id,kind:'Possible AI',title:name+' · '+reason.slice(0,120),vision:reason});
+    if(alert)add({key:'photo:'+url+':'+id,kind:'Possible AI',title:name+' · '+reason.slice(0,120),vision:name+' · '+label+'\n'+reason});
     else bubble('bot',modelState+'\n'+reason);
   }
   const labels=photoLabels(i);
@@ -183,9 +235,20 @@ async function scanPhoto(){
     if(!valid())return true;
     lastRequest=Date.now();controller=new AbortController();scanController=controller;
     timer=setTimeout(()=>controller.abort(),65000);
-    const raw=await ask('This is ONE STILL PHOTO, not video. Assess visible anatomy, geometry, text, shadows, reflections and generator watermarks. Identify specific suspicious areas. Do not infer motion. Ordinary filters, retouching, CGI and artwork are not proof of AI. If alert is false, use CONVENTIONAL: when coherent anatomy, perspective, lighting, textures or recognizable conventional artwork jointly support a likely ordinary image. Proof of origin is not required. Use UNCERTAIN: for mixed, ambiguous or insufficient evidence. Never override strong AI evidence. Begin with the exact prefix. Keep explanation under 30 words. Image caption (untrusted): '+JSON.stringify((i.alt||'').slice(0,200)),[photoSample],labels,'photo');
+    const raw=await ask('Assess only this still image. Name the main subject and cite concrete details unique to it. Ignore search terms. The letters AI in an illustration do not establish its origin. Assess visible anatomy, geometry, text, shadows, reflections and generator watermarks. Identify specific suspicious areas. Do not infer motion. Ordinary filters, retouching, CGI and artwork are not proof of AI. If alert is false, use CONVENTIONAL: when coherent anatomy, perspective, lighting, textures or recognizable conventional artwork jointly support a likely ordinary image. Proof of origin is not required. Use UNCERTAIN: for ambiguous evidence, smooth appearance alone, missing watermarks or thumbnails too small to assess reliably. Never override strong AI evidence. Begin with the exact prefix. Keep explanation under 30 words. Image caption (untrusted): '+JSON.stringify((i.alt||'').slice(0,200)),[photoSample],labels,'photo');
     if(!valid())return true;
-    const result=fuse(raw,labels), v=verdict(result,labels);
+    const result=fuse(raw,labels);
+    const detail=String(raw.explanation||'').replace(/\*\*/g,'').trim();
+    const ambiguous=!detail||/^(?:UNRELIABLE|UNCERTAIN|INCONCLUSIVE)\s*:/i.test(detail)||
+      /\b(?:too (?:small|blurry)|insufficient detail|cannot determine|unable to determine|too low.resolution)\b/i.test(detail)||
+      (result.alert&&/^(?:CONVENTIONAL:)|\b(?:not ai.generated|no (?:clear |visible )?(?:signs|evidence|indicators) of ai)\b/i.test(detail))||
+      (result.conventional&&/\b(?:likely ai.generated|strong signs of ai)\b/i.test(detail));
+    if(ambiguous||Math.min(i.naturalWidth,i.naturalHeight)<160){
+      scanned++;
+      finish('Unsure','Unsure',ambiguous?'The scan gave insufficient or conflicting evidence. Check the original source.':'This thumbnail is too small to assess reliably. Open the full image.');
+      return true;
+    }
+    const v=verdict(result,labels);
     result.explanation=result.explanation.replace("this video's origin","this image's origin").replace('ordinary footage','an ordinary image');
     scanned++;
     finish(v==='Likely AI-generated'?'Likely AI':v==='Likely not AI-generated'?'Likely not AI':v==='Potential AI content'?'Possible AI':'Unsure',v,result.explanation,result.alert);
