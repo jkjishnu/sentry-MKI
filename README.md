@@ -4,13 +4,13 @@
 
 A convincing clip can slip into class notes before anyone thinks to check it. Sentry watches for visible disclosure labels and, with permission, checks an accessible image or video still in the page. Ask what looks unusual, then follow a suggested source check before citing or sharing.
 
-[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.0](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.0.zip)
+[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.1](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.1.zip)
 
 ## Try it in a minute
 
 1. Open the live lab. Predict which sample has a traceable origin.
 2. Tap the German Shepherd, choose **Enable Vision AI** and read the consent prompt. Hold the example in view. A scan uses the shared trial allowance.
-3. Ask “Which visible detail supports that, and what else could explain it?” Open **Reveal the sources** to check the answer. Switch examples when ready. A shared cooldown may apply.
+3. Ask “Which visible detail supports that, and what else could explain it?” Open **Reveal the sources** to check the answer. Switch examples when ready. After two successful requests, the companion displays a countdown. Keep the next example visible and it will scan when ready, up to the automatic check limit. Other visitors share the same allowance.
 
 The lab embeds the real script and only sees this page. Try up to six local image previews, the flower video or the clearly marked disclosure fixture. The examples are an OpenAI-generated fox and a historical [Grace Hopper portrait from Matplotlib](https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg). Their source labels stay outside the assessment request.
 
@@ -41,6 +41,8 @@ Thresholds are project heuristics. A score is not a probability that a post is f
 - Vision starts off. Consent applies to the current document, including in-page navigation. Disable it to clear local results and stop new submissions. Already transmitted requests cannot be recalled. Provider processing and retention policies apply. Avoid private, sensitive or identifying content. The function logs provider status codes and stores quota data, without intentionally storing media or chat.
 - The browser contains a public Supabase **anon** JWT. Provider keys and the service role stay server-side. A public client cannot prevent deliberate quota consumption. Shared limits bound use.
 - Browser permissions, cross-origin canvas rules, protected playback, restrictive page policies and embedded players can prevent access, including on YouTube and Facebook. This release still needs real iPad Safari and third-party playback testing.
+
+[Release checks](QA.md) · [Recording guide](DEMO.md)
 
 ## Development
 

@@ -2,7 +2,8 @@ import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 let clock=5000,settings,tick,media=[],response,timeout,requests=[]
-const elements={}
+const input={value:'',addEventListener(){}}
+const elements={'#composer':{contentDocument:{open(){},write(){},close(){},querySelector(){return input}}}}
 function element(){
   return {style:{},dataset:{},children:[],setAttribute(){},addEventListener(){},
     replaceChildren(...a){this.children=a},append(el){this.children.push(el)},
@@ -68,3 +69,47 @@ tick()
 assert.match(state(),/off/)
 assert.equal(requests.length,4)
 console.log('Client mocks passed: consent, deduplication, stale switch, 429, automatic cap, video frame, timeout, DRM, disable')
+
+// A follow-up and an image check fill the same rolling window.
+await step(65000)
+photo.src='first'
+media=[photo]
+response=ok
+settings.onclick({isTrusted:true})
+await step(2000)
+assert.equal(requests.length,5)
+function ask(q){
+  input.value=q
+  elements.form.onsubmit({preventDefault(){}})
+}
+ask('Could this be staged?')
+await flush()
+assert.equal(requests.length,6)
+assert.equal(requests.at(-1).mode,'chat')
+assert.equal(requests.at(-1).history[0].text,'Mock sample')
+assert.deepEqual(requests.at(-1).frames,requests.at(-2).frames)
+ask('What else could explain it?')
+assert.equal(input.value,'What else could explain it?')
+assert.equal(requests.length,6)
+photo.src='second'
+tick()
+await step(25000)
+assert.match(state(),/Next check in 36s/)
+assert.equal(requests.length,6)
+await step(36001)
+assert.equal(requests.length,7)
+assert.equal(requests.at(-1).mode,'photo')
+assert.equal(requests.at(-1).history.length,0)
+assert.equal(state(),'Low AI signal')
+// Identical URL on a new player must not carry the prior assessment.
+await step(65000)
+media=[{...clip,mediaKeys:null,paused:true}]
+tick()
+elements['#retry'].onclick({isTrusted:true})
+await flush()
+assert.equal(state(),'Low AI signal')
+media=[{...media[0]}]
+tick()
+assert.match(state(),/Play video/)
+assert.equal(requests.length,8)
+console.log('Chat context, rolling window, held question, automatic resume and replacement player passed')

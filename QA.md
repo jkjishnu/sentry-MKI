@@ -1,5 +1,9 @@
 # MK II release checks · 17 December 2026, Singapore
 
+## 2.1.1 follow-up
+
+Offline checks cover keeping the question in the input during a cooldown, sending the same still with chat, automatically checking a newly visible image when the rolling window reopens, and replacing a video player with another using the same URL. The 2.1.1 script SHA-256 is 39c23e725ebf666b4bef3fb2d39b57cf060fc6eb711d2f868bb31716a24d79aa. The packaged copy passed a byte-for-byte comparison. The production provider tests below were made on 2.1.0. No additional provider calls were needed for this client patch.
+
 ## Offline
 
 Node 24 syntax checks covered the userscript, inline website JavaScript and Edge entry point. Run the two Node tests listed in README. The Edge harness exercises 24 mocked cases. The client harness uses simulated media elements and a controlled clock. It checks consent, deduplication, a stale reply, quota failure, automatic cap, frame timestamp, timeout, protected playback and disabling. Conventional cuts, CGI, filters, compression and ambiguous scores were simulated. These tests exercise decision logic and cannot estimate real-world accuracy.

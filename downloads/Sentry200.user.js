@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Sentry MK II — Vision Companion
 // @description Local AI media awareness and evidence chat
-// @version 2.1.0
+// @version 2.1.1
 // @match https://*/*
 // @run-at document-end
 // @inject-into content
@@ -55,7 +55,16 @@ const headers={'Content-Type':'application/json','apikey':'eyJhbGciOiJIUzI1NiIsI
 const cache=new Map(), numbers=new Map(), seenLabels=new Set()
 const select=$('#evidence'), log=$('#log'), retry=$('#retry'), send=$('form button')
 let enabled=false, page=location.href, active=null, chosen=null, pending=null, since=0
-let cooldown=0, nextAuto=0, count=0, serial=0, manual=false
+let cooldown=0, nextAuto=0, count=0, serial=0, mediaId=0, manual=false
+// The gateway allows two admissions in a rolling 61-second window.
+// Count completed requests conservatively, including follow-ups.
+let completions=[]
+function recordCompletion(){
+  const t=now()
+  completions=completions.filter(v=>v+61000>t)
+  completions.push(t)
+  if(completions.length>=2)cooldown=Math.max(cooldown,completions[0]+61000)
+}
 const versions=new WeakMap()
 const now=()=>Date.now()
 const status=text=>{$('#status').textContent=text; $('#launchText').textContent=text}
@@ -101,7 +110,8 @@ function candidates(){
     if(!eligible(el))continue
     const r=el.getBoundingClientRect()
     const src=el.currentSrc||el.src
-    const key=video?'v'+(versions.get(el)||0)+':'+src:'i:'+src
+    if(video&&!versions.has(el))versions.set(el,++mediaId)
+    const key=video?'v'+versions.get(el)+':'+src:'i:'+src
     if(list.some(x=>x.key===key))continue
     if(!numbers.has(key))numbers.set(key,++serial)
     if(numbers.size>150)numbers.delete(numbers.keys().next().value)
@@ -156,8 +166,9 @@ async function request(x,sample,c,question=''){
   const res=await fetch(endpoint,{method:'POST',headers,signal:c.signal,body:JSON.stringify({
     mode:question?'chat':x.video?'scan':'photo',video:x.video,question,frames:[sample],history
   })})
+  if(res.ok)recordCompletion()
   const data=await res.json()
-  if(res.status===429||data.retryAfter)cooldown=now()+1000*Math.max(1,Number(data.retryAfter)||61)
+  if(res.status===429||data.retryAfter)cooldown=Math.max(cooldown,now()+1000*Math.max(1,Number(data.retryAfter)||61))
   if(!res.ok||!data.explanation||(!question&&!data.verdict))throw Error('Unavailable')
   return data
 }
@@ -173,6 +184,10 @@ async function run(x,question=''){
   send.disabled=retry.disabled=true
   status(question?'Answering…':'Checking '+x.title+'…')
   if(question)bubble('user',question)
+  else {
+    log.replaceChildren()
+    bubble('note','Checking '+x.title+'…')
+  }
   try{
     const sample=question?entry.sample:x.video?capture(x.el):await readPhoto(x.el)
     if(!valid(x,c))return
@@ -236,7 +251,7 @@ function tick(){
   const entry=cache.get(x.key)
   retry.textContent=cooldown>now()?waitText():entry?'Scan again':'Scan now'
   if(entry&&!manual)return status(entry.state)
-  if(cooldown>now())return status(waitText())
+  if(cooldown>now())return status(count<3?'Next check in '+Math.ceil((cooldown-now())/1000)+'s':waitText())
   if(x.video){
     if(x.el.mediaKeys)return status('Protected video · unavailable')
     if(x.el.readyState<2||!x.el.videoWidth||x.el.seeking||document.querySelector('.ad-showing,.ad-interrupting'))return status('Video not ready')
@@ -254,13 +269,13 @@ function sendQuestion(){
   const q=chatInput?.value.trim()
   if(!q||pending)return
   if(!enabled)return bubble('note','Enable Vision AI for cloud chat. Local labels only report what the page says.')
-  if(cooldown>now())return bubble('note',waitText())
   if(q.length>800)return bubble('note','Please shorten your question to 800 characters.')
   if(/which (images?|photos?|ones?)|compare (images?|photos?)/i.test(q)){
     bubble('bot',candidates().map(x=>x.title+' · '+(cache.get(x.key)?.state||'Not checked')).join('\n')||'No visible samples.')
     chatInput.value=''
     return
   }
+  if(cooldown>now())return bubble('note',waitText()+' · your question is still in the box.')
   if(!cache.get(active?.key)?.sample)return bubble('note','Check an accessible image or video first.')
   chatInput.value=''
   run(active,q)
@@ -274,13 +289,14 @@ document.addEventListener('click',e=>{
   }
 },true)
 document.addEventListener('loadstart',e=>{
-  if(e.target.tagName==='VIDEO')versions.set(e.target,++serial)
+  if(e.target.tagName==='VIDEO')versions.set(e.target,++mediaId)
 },true)
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden&&pending){
     pending.abort()
     pending=null
     if(active&&!cache.has(active.key))save(active,'Analysis unavailable','Check interrupted. Tap Scan again.')
+    else show()
   }
   tick()
 })
