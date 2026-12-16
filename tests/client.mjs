@@ -46,7 +46,7 @@ await flush()
 assert.match(state(),/Next check/)
 response=()=>Response.json({retryAfter:4},{status:429})
 await step()
-assert.equal(state(),'Analysis unavailable')
+assert.equal(state(),'Cloud check paused')
 assert(elements['#retry'].disabled)
 await step()
 assert.equal(requests.length,3)
@@ -94,7 +94,8 @@ assert.equal(requests.length,6)
 photo.src='second'
 tick()
 await step(25000)
-assert.match(state(),/Next check in 36s/)
+assert.equal(state(),'Cloud check paused')
+assert.match(elements['#retry'].textContent,/36s/)
 assert.equal(requests.length,6)
 await step(36001)
 assert.equal(requests.length,7)
@@ -137,3 +138,74 @@ settings.onclick({isTrusted:true})
 assert.equal(sample.hidden,true)
 assert.equal(sample.children.length,0)
 console.log('Frame thumbnail, timestamp across cuts, manual refresh and privacy cleanup passed')
+// Disclosures must follow the visible post, independent of cloud availability.
+await step(65000)
+const post={}, other={}
+let labelOwner=post
+const badge={...element(),getAttribute(){return null},textContent:'AI content · Original audio',closest:()=>labelOwner}
+let labels=[badge]
+doc.querySelectorAll=s=>s==='video,img'?media:labels
+media=[{...clip,mediaKeys:null,paused:true,closest:()=>post}]
+const retry=()=>elements['#retry'].onclick({isTrusted:true})
+const report=()=>elements['#log'].children.map(e=>e.textContent).join(' ')
+const headline=()=>elements['#launchText'].textContent
+response=()=>Response.json({retryAfter:23},{status:429})
+settings.onclick({isTrusted:true})
+retry()
+await flush()
+assert.equal(headline(),'AI content disclosed')
+assert.match(report(),/shared limit/)
+assert.doesNotMatch(report(),/23s/)
+await step(6000)
+assert.match(elements['#retry'].textContent,/17s/)
+assert.doesNotMatch(report(),/17s|23s/)
+await step(18000)
+assert.equal(state(),'AI content disclosed')
+assert.equal(elements['#retry'].disabled,false)
+const scored=(verdict,score)=>()=>Response.json({verdict,explanation:verdict+'\nMock scene.\nDetector score.',sightengine:[{score}]})
+response=scored('Low AI signal',.01)
+retry()
+await flush()
+assert.equal(state(),'AI content disclosed')
+assert.match(report(),/1%/)
+assert.doesNotMatch(report(),/Low AI signal/)
+response=ok
+ask('What about this label?')
+await flush()
+assert.match(requests.at(-1).history[0].text,/disclosure/)
+assert.doesNotMatch(JSON.stringify(requests.at(-1).history),/Original audio/)
+labelOwner=other
+await step(2000)
+assert.equal(state(),'Low AI signal')
+labelOwner=post
+badge.textContent='AI info'
+await step(2000)
+assert.equal(state(),'Low AI signal')
+badge.textContent='AI content'
+await step(2000)
+assert.equal(state(),'AI content disclosed')
+labels=[]
+await step(65000)
+response=scored('High detector signal · unconfirmed',.99)
+retry()
+await flush()
+assert.equal(state(),'High detector signal · unconfirmed')
+assert.match(report(),/99%/)
+assert.match(report(),/90% warning threshold/)
+assert.match(report(),/false alarm/)
+labels=[badge]
+await step(2000)
+assert.equal(state(),'AI content disclosed')
+assert.match(report(),/99%/)
+labels=[]
+await step(2000)
+assert.equal(state(),'High detector signal · unconfirmed')
+badge.closest=()=>null
+media[0].closest=()=>null
+labels=[badge]
+await step(2000)
+assert.equal(state(),'AI content disclosed')
+badge.getBoundingClientRect=()=>({width:80,height:20,left:450,right:530,top:80,bottom:100})
+await step(2000)
+assert.equal(state(),'High detector signal · unconfirmed')
+console.log('Disclosure, cooldown, 1% conflict, 99% warning, scoped overlay, unrelated post and chat passed')

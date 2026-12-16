@@ -38,3 +38,7 @@ Cloud Chrome loaded 2.1.1 and downloaded both the ZIP (118,446 bytes) and script
 ## 2.1.2 sampled video frame
 
 The offline client regression advances a single video from 1.6 s to 14 s. It verifies that the displayed sample matches the request payload, playback alone does not trigger a rescan, manual sampling refreshes the timestamp and disabling Vision AI removes the preview. Native iPad rendering of this update remains unverified. The 2.1.2 userscript SHA-256 is 48462a745e672f3774bf728fc65e4cb8b06c08e35b3b950c8e7321997a12815f.
+
+## 2.1.3 disclosure and layout checks
+
+The offline client tests simulate a visible AI content overlay and a matching single-media post, a 1% detector score with a disclosure, a 99% warning with and without the label, a 23-second rate limit advancing to 17 seconds, unrelated labels, removal of a label and a question after a disclosure. These are test fixtures only. They make no provider calls. The panel uses the visual viewport and a scrollable message area. Physical iPad Safari layout with the keyboard and Facebook’s current page markup still need verification.

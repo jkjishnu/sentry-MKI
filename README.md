@@ -4,7 +4,7 @@
 
 A convincing clip can slip into class notes before anyone thinks to check it. Sentry watches for visible disclosure labels and, with permission, checks an accessible image or video still in the page. Ask what looks unusual, then follow a suggested source check before citing or sharing.
 
-[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.2](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.2.zip)
+[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.3](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.3.zip)
 
 ## Try it in a minute
 
@@ -25,19 +25,20 @@ The lab embeds the real script and only sees this page. Try up to six local imag
 
 | Label | Interpretation |
 | --- | --- |
+| AI content disclosed | A visible AI label appears linked to this post or media overlay. This remains visible even when a single frame scores low or a check is paused. Open the disclosure to see what it covers. |
 | Likely AI-generated | Detector score at least 0.90 and a separate model reports a specific structural artifact or generator mark. Verify both. |
 | High detector signal · unconfirmed | Score at least 0.90 without a supporting visual clue. Ordinary edits can mislead detectors. |
 | Low AI signal | Score at most 0.20 with no reported strong clue. This cannot prove authenticity. |
 | Inconclusive | Mixed or intermediate evidence, or only the visual model responded. |
 | Analysis unavailable | A usable result could not be obtained. Check access and quota before retrying. |
 
-Thresholds are project heuristics. A score is not a probability that a post is false. A real photo can carry a false caption. One still cannot establish motion or represent an entire video. CGI, filters, compression and model mistakes can mislead either service. Page labels may belong to another post.
+Thresholds are project heuristics. A score is not a probability that a post is false. A real photo can carry a false caption. One still cannot establish motion or represent an entire video. CGI, filters, compression and model mistakes can mislead either service. Label matching uses post containers and visible overlap. It can be wrong. Creator labels, generic AI info links and unrelated page labels are kept separate.
 
 ## Architecture and privacy
 
 - The userscript reads local labels, ranks visible media and draws a JPEG up to 768 pixels on its longest side. It caches up to 12 recent items in memory and automatically submits up to three per activation. It drops late replies after switches. No automatic retries.
 - Supabase Edge Function **sentry-vision-mkii** checks input and uses a service-only PostgreSQL admission function. Two calls per rolling 61 seconds and 70 admissions per UTC day are shared across the project. Sightengine has a separate 40-reservation trial cap. Failed calls may use reservations. Provider limits can be tighter.
-- [Sightengine genai](https://sightengine.com/docs/ai-generated-image-detection) scores one JPEG. [Groq vision](https://console.groq.com/docs/vision) independently describes it. Follow-ups send the same still, question and up to four recent messages through Supabase to Groq only. No full video, audio, page URL or title is included in the JSON payload. Network services may receive ordinary request metadata.
+- [Sightengine genai](https://sightengine.com/docs/ai-generated-image-detection) scores one JPEG. [Groq vision](https://console.groq.com/docs/vision) independently describes it. Follow-ups send the same still, question and up to four context messages through Supabase to Groq only. When relevant, one of these summarizes the local AI disclosure and assessment. No full video, audio, page URL or title is included in the JSON payload. Network services may receive ordinary request metadata.
 - Vision starts off. Consent applies to the current document, including in-page navigation. Disable it to clear local results and stop new submissions. Already transmitted requests cannot be recalled. Provider processing and retention policies apply. Avoid private, sensitive or identifying content. The function logs provider status codes and stores quota data, without intentionally storing media or chat.
 - The browser contains a public Supabase **anon** JWT. Provider keys and the service role stay server-side. A public client cannot prevent deliberate quota consumption. Shared limits bound use.
 - Browser permissions, cross-origin canvas rules, protected playback, restrictive page policies and embedded players can prevent access, including on YouTube and Facebook. This release still needs real iPad Safari and third-party playback testing.
@@ -52,6 +53,7 @@ The live lab uses the same file as the ZIP. Serve the repository root over HTTP 
 node --check downloads/Sentry200.user.js
 node tests/edge.mjs
 node tests/client.mjs
+node tests/gallery.mjs
 ~~~
 
 The Edge source and release migration target the existing sentry-cloud schema, including sentry_vision_daily and sentry_sightengine_reserve. Keep gateway JWT verification on. Configure GROQ_API_KEY, SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET only in Supabase secrets. Earlier packages and [pre-release source](https://github.com/jkjishnu/sentry-MKI/tree/e0863ed8c19e729165a632443703bb74961038ac) are retained for recovery.
