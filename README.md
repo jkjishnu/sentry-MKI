@@ -1,23 +1,57 @@
-# Sentry — RyzeHacks
+# Sentry MK II · RyzeHacks
 
-Sentry is a browser companion for student media literacy. It examines accessible images and sampled video frames, explains possible AI-generation signals, and supports follow-up questions without leaving the page.
+**A digital watchdog for students who want to check a claim without losing their place.**
 
-## Try MK II
+A convincing clip can slip into class notes before anyone thinks to check it. Sentry watches for visible disclosure labels and, with permission, checks an accessible image or video still in the page. Ask what looks unusual, then follow a suggested source check before citing or sharing.
 
-[Live testing page](https://jkjishnu.github.io/sentry-MKI/live/mkii.html)
+[Try the live lab](https://jkjishnu.github.io/sentry-MKI/live/mkii.html) · [Installation guide](https://jkjishnu.github.io/sentry-MKI/#download) · [Userscript 2.1.0](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js) · [ZIP](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry-MKII-2.1.0.zip)
 
-[Userscript 2.0.2](https://jkjishnu.github.io/sentry-MKI/downloads/Sentry200.user.js)
+## Try it in a minute
 
-Install in a compatible userscript manager, enable Vision AI, and open accessible media. The testing page requires the userscript for the browser companion. Ask Sentry what it observed and how to verify the source.
+1. Open the live lab. Predict which sample has a traceable origin.
+2. Tap the German Shepherd, choose **Enable Vision AI** and read the consent prompt. Hold the example in view. A scan uses the shared trial allowance.
+3. Ask “Which visible detail supports that, and what else could explain it?” Open **Reveal the sources** to check the answer. Switch examples when ready. A shared cooldown may apply.
 
-## Architecture
+The lab embeds the real script and only sees this page. Try up to six local image previews, the flower video or the clearly marked disclosure fixture. The examples are an OpenAI-generated fox and a historical [Grace Hopper portrait from Matplotlib](https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg). Their source labels stay outside the assessment request.
 
-Safari userscript → Supabase Edge Function → Sightengine image detector and Groq vision/conversation model. Provider credentials are server-side. Vision AI requires consent before sending media samples and questions.
+## Browse with Sentry on iPad
 
-## Limitations
+1. Install [Userscripts](https://apps.apple.com/app/userscripts/id1463298887) and choose its scripts folder.
+2. Download and unzip the package in Files. Move Sentry200.user.js to that folder. Disable older copies.
+3. Enable Userscripts under Safari extensions and allow it on a trusted HTTPS site. Reload and check the script is enabled.
+4. Open the dog, opt in and keep a photo or a playing video in view. Use the numbered selector for galleries. **Scan again** checks a new frame manually. Turn off Vision AI before visiting sensitive content.
 
-Detector scores are signals, not proof of authenticity. Conventional editing, CGI and compression can cause false positives. Sampled frames cannot establish continuous motion. Protected or cross-origin media may be inaccessible. Free-tier API quotas and provider availability can interrupt analysis. The legacy release is separate from MK II.
+## Reading the result
 
-## Verification status
+| Label | Interpretation |
+| --- | --- |
+| Likely AI-generated | Detector score at least 0.90 and a separate model reports a specific structural artifact or generator mark. Verify both. |
+| High detector signal · unconfirmed | Score at least 0.90 without a supporting visual clue. Ordinary edits can mislead detectors. |
+| Low AI signal | Score at most 0.20 with no reported strong clue. This cannot prove authenticity. |
+| Inconclusive | Mixed or intermediate evidence, or only the visual model responded. |
+| Analysis unavailable | A usable result could not be obtained. Check access and quota before retrying. |
 
-Backend provider successes have been observed in logs and the companion has returned assessments on Safari. Version 2.0.2 changes status labels and repeat scanning; end-to-end Safari regression testing of this version is pending. Use the direct userscript link rather than an older ZIP.
+Thresholds are project heuristics. A score is not a probability that a post is false. A real photo can carry a false caption. One still cannot establish motion or represent an entire video. CGI, filters, compression and model mistakes can mislead either service. Page labels may belong to another post.
+
+## Architecture and privacy
+
+- The userscript reads local labels, ranks visible media and draws a JPEG up to 768 pixels on its longest side. It caches up to 12 recent items in memory and automatically submits up to three per activation. It drops late replies after switches. No automatic retries.
+- Supabase Edge Function **sentry-vision-mkii** checks input and uses a service-only PostgreSQL admission function. Two calls per rolling 61 seconds and 70 admissions per UTC day are shared across the project. Sightengine has a separate 40-reservation trial cap. Failed calls may use reservations. Provider limits can be tighter.
+- [Sightengine genai](https://sightengine.com/docs/ai-generated-image-detection) scores one JPEG. [Groq vision](https://console.groq.com/docs/vision) independently describes it. Follow-ups send the same still, question and up to four recent messages through Supabase to Groq only. No full video, audio, page URL or title is included in the JSON payload. Network services may receive ordinary request metadata.
+- Vision starts off. Consent applies to the current document, including in-page navigation. Disable it to clear local results and stop new submissions. Already transmitted requests cannot be recalled. Provider processing and retention policies apply. Avoid private, sensitive or identifying content. The function logs provider status codes and stores quota data, without intentionally storing media or chat.
+- The browser contains a public Supabase **anon** JWT. Provider keys and the service role stay server-side. A public client cannot prevent deliberate quota consumption. Shared limits bound use.
+- Browser permissions, cross-origin canvas rules, protected playback, restrictive page policies and embedded players can prevent access, including on YouTube and Facebook. This release still needs real iPad Safari and third-party playback testing.
+
+## Development
+
+The live lab uses the same file as the ZIP. Serve the repository root over HTTP locally. Live scans consume quota. Run the offline tests with Node 24 from the repository root.
+
+~~~sh
+node --check downloads/Sentry200.user.js
+node tests/edge.mjs
+node tests/client.mjs
+~~~
+
+The Edge source and release migration target the existing sentry-cloud schema, including sentry_vision_daily and sentry_sightengine_reserve. Keep gateway JWT verification on. Configure GROQ_API_KEY, SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET only in Supabase secrets. Earlier packages and [pre-release source](https://github.com/jkjishnu/sentry-MKI/tree/e0863ed8c19e729165a632443703bb74961038ac) are retained for recovery.
+
+Built with AI-assisted development. No validated detection accuracy or learning-speed improvement is claimed.
