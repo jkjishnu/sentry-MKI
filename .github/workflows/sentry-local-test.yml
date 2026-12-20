@@ -1,0 +1,28 @@
+name: Sentry Local real inference smoke test
+on:
+  push:
+    paths:
+      - '.github/workflows/sentry-local-test.yml'
+      - 'live/local.html'
+      - 'downloads/SentryLocal.user.js'
+      - 'tests/local-browser.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install browser test tooling
+        run: |
+          npm install --no-save playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Check syntax and run actual inference
+        run: |
+          node --check downloads/SentryLocal.user.js
+          node tests/local-browser.cjs
