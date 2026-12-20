@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Sentry Local — Vision Companion
 // @description On-device AI image scoring, disclosures and local guidance
-// @version 3.0.0
+// @version 3.1.0
 // @match https://*/*
 // @run-at document-end
 // @inject-into content
@@ -107,14 +107,14 @@ function assessment(entry){
   if(linked){
     const signal=!percent?'No detector score was available.':score<=.2?
       'The '+unit+' scored only '+percent+'. A low score on one '+unit+' can miss AI use.':
-      score>=.9?'The '+unit+' also scored high ('+percent+'). That supports the warning, but doesn’t establish what was generated.':
+      score>=.65?'The '+unit+' also scored high ('+percent+'). That supports the warning, but doesn’t establish what was generated.':
       'The '+unit+' scored '+percent+'. That leaves its origin uncertain.'
     const note=entry.state==='Likely AI-generated'&&observation?'\nPossible clue · '+observation:''
     return 'This post shows “'+linked+'”. '+signal+note+'\nTry this → Open the label to check which parts may involve AI.'
   }
   if(entry.state==='High detector signal · unconfirmed'&&percent){
     const detail='\nNo independent visual explanation is available.'
-    return 'The '+unit+' scored '+percent+', meeting the 90% warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
+    return 'The '+unit+' scored '+percent+', meeting the 65% research warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
       '\nTry this → '+(active.video?'Find the earliest upload and compare the surrounding shots.':'Reverse-search for the earliest credited copy.')
   }
   if(entry.state==='Low AI signal'&&percent){
@@ -190,7 +190,7 @@ function reset(){
 }
 settings.onclick=e=>{
   if(!e.isTrusted)return
-  if(!enabled && !confirm('Enable Vision AI until this tab reloads or leaves this site? First scan downloads a public detector and runtime (about 93 MB plus runtime). Pixels stay on your device for inference. Questions receive fixed guidance, not generative chat. Model is for non-commercial research only. Turn off to clear local results and stop new requests.'))return
+  if(!enabled && !confirm('Enable Vision AI until this tab reloads or leaves this site? First scan downloads a public detector and runtime (about 44 MB plus runtime). Pixels stay on your device for inference. Questions receive fixed guidance, not generative chat. Model: MIT-licensed Detectra v3; research signal only. Turn off to clear local results and stop new requests.'))return
   enabled=!enabled
   settings.textContent=enabled?'Turn off Vision AI':'Enable Vision AI'
   reset()
@@ -284,19 +284,49 @@ function valid(x,c){
   const target=current(candidates())
   return target?.key===x.key && target.el===x.el
 }
-let modelPromise, localQueue=Promise.resolve()
-async function loadLocal(){
-  if(!modelPromise)modelPromise=(async()=>{
-    const lib=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1')
-    lib.env.allowLocalModels=false
-    lib.env.useBrowserCache=true
-    lib.env.backends.onnx.wasm.numThreads=1
-    return lib.pipeline('image-classification','onnx-community/SMOGY-Ai-images-detector-ONNX',{device:'wasm',dtype:'q8',progress_callback:p=>{
-      if(p.status==='progress'&&Number.isFinite(p.progress)&&enabled)status('Loading local model · '+Math.round(p.progress)+'%')
-    }})
-  })().catch(e=>{modelPromise=null;throw e})
-  return modelPromise
+// Detectra v3 (MIT): TensorFold / ashxhart; derived from Community Forensics (Park & Owens).
+// https://huggingface.co/TensorFold/detectra-v1
+function makeSentryDetector(report=()=>{}){
+  let loading;
+  const url='https://huggingface.co/TensorFold/detectra-v1/resolve/main/model.onnx';
+  const expected='1414b9aafaa01a644ed706224973f09b53a1388282104409862df9893b1b962b';
+  async function init(){
+    report('Loading local ONNX runtime…');
+    const ort=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/ort.min.mjs');
+    ort.env.wasm.numThreads=1;
+    ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/';
+    let cache;try{cache=await caches.open('sentry-detectra-v3')}catch{}
+    let response=await cache?.match(url);
+    if(!response){report('Downloading model · 44 MB…');response=await fetch(url);if(!response.ok)throw Error('Model download failed: '+response.status);}
+    const buf=await response.arrayBuffer();
+    const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),x=>x.toString(16).padStart(2,'0')).join('');
+    if(hex!==expected){await cache?.delete(url);throw Error('Model checksum mismatch; analysis stopped')}
+    try{await cache?.put(url,new Response(buf,{headers:{'Content-Type':'application/octet-stream'}}))}catch{}
+    report('Initializing local detector…');
+    const session=await ort.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
+    return {ort,session};
+  }
+  async function ready(){if(!loading)loading=init().catch(e=>{loading=null;throw e});return loading}
+  async function score(el){
+    const {ort,session}=await ready();
+    const w=el.videoWidth||el.naturalWidth||el.width,h=el.videoHeight||el.naturalHeight||el.height;
+    if(!w||!h)throw Error('Media is not ready');
+    const size=384,scale=440/Math.min(w,h),crop=size/scale;
+    const c=document.createElement('canvas');c.width=c.height=size;
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';
+    ctx.drawImage(el,(w-crop)/2,(h-crop)/2,crop,crop,0,0,size,size);
+    const rgba=ctx.getImageData(0,0,size,size).data,plane=size*size,pixels=new Float32Array(3*plane),mean=[.485,.456,.406],std=[.229,.224,.225];
+    for(let i=0;i<plane;i++)for(let k=0;k<3;k++)pixels[k*plane+i]=(rgba[4*i+k]/255-mean[k])/std[k];
+    const input=new ort.Tensor('float32',pixels,[1,3,size,size]);
+    const output=await session.run({pixel_values:input});
+    const logit=Number(output.logit?.data?.[0]);if(!Number.isFinite(logit))throw Error('Unexpected model output');
+    return 1/(1+Math.exp(-logit));
+  }
+  return {ready,score};
 }
+let localQueue=Promise.resolve();
+const detector=makeSentryDetector(t=>{if(enabled)status(t)});
+async function loadLocal(){await detector.ready();return detector}
 function localGuidance(question,x){
   const n=cache.get(x.key)?.score,signal=Number.isFinite(n)?'Model signal: '+Math.round(n*100)+'%. ':'No score is available. '
   const hint=x.video?'Find the earliest upload and compare surrounding shots. A single frame does not measure motion or audio.':'Reverse-search the image and inspect the original credited source.'
@@ -310,11 +340,9 @@ async function request(x,sample,c,question=''){
     if(c.signal.aborted)throw Error('Interrupted')
     const detector=await loadLocal()
     if(c.signal.aborted)throw Error('Interrupted')
-    const scores=await detector('data:image/jpeg;base64,'+sample.image,{topk:2})
-    const ai=scores.find(v=>v.label.toLowerCase()==='artificial')
-    if(!ai||!Number.isFinite(ai.score)||ai.score<0||ai.score>1)throw Error('Unexpected model output')
-    const n=ai.score,verdict=n>=.9?'High detector signal · unconfirmed':n<=.2?'Low AI signal':'Inconclusive'
-    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. This does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:n>=.9,localScore:n}
+    const im=new Image();im.src='data:image/jpeg;base64,'+sample.image;await im.decode();
+    const n=await detector.score(im),verdict=n>=.65?'High detector signal · unconfirmed':n<=.2?'Low AI signal':'Inconclusive'
+    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. This does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:n>=.65,localScore:n}
   })
   localQueue=job.catch(()=>{})
   return job
