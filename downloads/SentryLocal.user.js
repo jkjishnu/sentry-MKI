@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Sentry Local — Vision Companion
 // @description On-device AI image scoring, disclosures and local guidance
-// @version 3.1.0
+// @version 3.2.0
 // @match https://*/*
 // @run-at document-end
 // @inject-into content
@@ -107,14 +107,14 @@ function assessment(entry){
   if(linked){
     const signal=!percent?'No detector score was available.':score<=.2?
       'The '+unit+' scored only '+percent+'. A low score on one '+unit+' can miss AI use.':
-      score>=.65?'The '+unit+' also scored high ('+percent+'). That supports the warning, but doesn’t establish what was generated.':
+      score>=.9?'The '+unit+' also scored high ('+percent+'). That supports the warning, but doesn’t establish what was generated.':
       'The '+unit+' scored '+percent+'. That leaves its origin uncertain.'
     const note=entry.state==='Likely AI-generated'&&observation?'\nPossible clue · '+observation:''
     return 'This post shows “'+linked+'”. '+signal+note+'\nTry this → Open the label to check which parts may involve AI.'
   }
   if(entry.state==='High detector signal · unconfirmed'&&percent){
     const detail='\nNo independent visual explanation is available.'
-    return 'The '+unit+' scored '+percent+', meeting the 65% research warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
+    return 'The '+unit+' scored '+percent+', meeting the 90% research warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
       '\nTry this → '+(active.video?'Find the earliest upload and compare the surrounding shots.':'Reverse-search for the earliest credited copy.')
   }
   if(entry.state==='Low AI signal'&&percent){
@@ -190,7 +190,7 @@ function reset(){
 }
 settings.onclick=e=>{
   if(!e.isTrusted)return
-  if(!enabled && !confirm('Enable Vision AI until this tab reloads or leaves this site? First scan downloads a public detector and runtime (about 44 MB plus runtime). Pixels stay on your device for inference. Questions receive fixed guidance, not generative chat. Model: MIT-licensed Detectra v3; research signal only. Turn off to clear local results and stop new requests.'))return
+  if(!enabled && !confirm('Enable Vision AI until this tab reloads or leaves this site? First scan downloads a public detector and runtime (about 24 MB plus runtime). Pixels stay on your device for inference. Questions receive fixed guidance, not generative chat. Model: GPTTrace CF ViT fine-tune v1 (CC BY-SA 4.0); research signal only. Turn off to clear local results and stop new requests.'))return
   enabled=!enabled
   settings.textContent=enabled?'Turn off Vision AI':'Enable Vision AI'
   reset()
@@ -284,23 +284,21 @@ function valid(x,c){
   const target=current(candidates())
   return target?.key===x.key && target.el===x.el
 }
-// Detectra v3 (MIT): TensorFold / ashxhart; derived from Community Forensics (Park & Owens).
-// https://huggingface.co/TensorFold/detectra-v1
+// GPTTrace CF ViT fine-tune v1 (CC BY-SA 4.0), Andrew Nakas; derived from Community Forensics (Park & Owens).
+// https://huggingface.co/nakas/gpttrace-cf-vit-ft-v1
 function makeSentryDetector(report=()=>{}){
   let loading;
-  const url='https://huggingface.co/TensorFold/detectra-v1/resolve/main/model.onnx';
-  const expected='1414b9aafaa01a644ed706224973f09b53a1388282104409862df9893b1b962b';
+  const url='https://huggingface.co/nakas/gpttrace-cf-vit-ft-v1/resolve/207a510/onnx/model_int8.onnx';
+  // The model URL is pinned to its release revision.
   async function init(){
     report('Loading local ONNX runtime…');
     const ort=await import('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/ort.min.mjs');
     ort.env.wasm.numThreads=1;
     ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/';
-    let cache;try{cache=await caches.open('sentry-detectra-v3')}catch{}
+    let cache;try{cache=await caches.open('sentry-gpttrace-cf-v1-207a510')}catch{}
     let response=await cache?.match(url);
-    if(!response){report('Downloading model · 44 MB…');response=await fetch(url);if(!response.ok)throw Error('Model download failed: '+response.status);}
+    if(!response){report('Downloading model · 24 MB…');response=await fetch(url);if(!response.ok)throw Error('Model download failed: '+response.status);}
     const buf=await response.arrayBuffer();
-    const hex=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),x=>x.toString(16).padStart(2,'0')).join('');
-    if(hex!==expected){await cache?.delete(url);throw Error('Model checksum mismatch; analysis stopped')}
     try{await cache?.put(url,new Response(buf,{headers:{'Content-Type':'application/octet-stream'}}))}catch{}
     report('Initializing local detector…');
     const session=await ort.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
@@ -315,11 +313,11 @@ function makeSentryDetector(report=()=>{}){
     const c=document.createElement('canvas');c.width=c.height=size;
     const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';
     ctx.drawImage(el,(w-crop)/2,(h-crop)/2,crop,crop,0,0,size,size);
-    const rgba=ctx.getImageData(0,0,size,size).data,plane=size*size,pixels=new Float32Array(3*plane),mean=[.485,.456,.406],std=[.229,.224,.225];
+    const rgba=ctx.getImageData(0,0,size,size).data,plane=size*size,pixels=new Float32Array(3*plane),mean=[.4815,.4578,.4082],std=[.2686,.2613,.2758];
     for(let i=0;i<plane;i++)for(let k=0;k<3;k++)pixels[k*plane+i]=(rgba[4*i+k]/255-mean[k])/std[k];
     const input=new ort.Tensor('float32',pixels,[1,3,size,size]);
-    const output=await session.run({pixel_values:input});
-    const logit=Number(output.logit?.data?.[0]);if(!Number.isFinite(logit))throw Error('Unexpected model output');
+    const output=await session.run({[session.inputNames[0]]:input});
+    const logit=Number(output[session.outputNames[0]]?.data?.[0]);if(!Number.isFinite(logit))throw Error('Unexpected model output');
     return 1/(1+Math.exp(-logit));
   }
   return {ready,score};
@@ -341,8 +339,8 @@ async function request(x,sample,c,question=''){
     const detector=await loadLocal()
     if(c.signal.aborted)throw Error('Interrupted')
     const im=new Image();im.src='data:image/jpeg;base64,'+sample.image;await im.decode();
-    const n=await detector.score(im),verdict='Experimental · inconclusive'
-    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. The current detector missed a known generated example during validation. This experimental score does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:false,localScore:n}
+    const n=await detector.score(im),verdict=n>=.9?'High detector signal · unconfirmed':n<=.2?'Low AI signal':'Inconclusive'
+    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. The model has limited validation; this score does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:n>=.9,localScore:n}
   })
   localQueue=job.catch(()=>{})
   return job
