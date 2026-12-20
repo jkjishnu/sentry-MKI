@@ -1,3 +1,17 @@
+# Sentry Local 3.1 — on-device research edition
+
+[Open Sentry Local](https://jkjishnu.github.io/sentry-MKI/live/local.html) · [Browser watchdog userscript](https://raw.githubusercontent.com/jkjishnu/sentry-MKI/main/downloads/SentryLocal.user.js) · [Automated tests](https://github.com/jkjishnu/sentry-MKI/actions)
+
+Sentry Local processes user-selected images or individual sampled video frames inside the browser using ONNX Runtime Web and the pretrained [Detectra v3](https://huggingface.co/TensorFold/detectra-v1) model by TensorFold/ashxhart, derived from Community Forensics (Park & Owens). Model license: MIT. Sentry integrates this model; it does not claim to have trained it. The original SMOGY model was removed because it confidently misclassified a known historical photo in actual browser tests.
+
+No API key, payment, cloud inference, account, or per-scan quota is required. The initial model download (~44 MB) and runtime use public hosting, with browser caching where available. Hardware, storage, download availability, browser policies and video decoding still constrain use. The model checksum is verified before loading. A low signal does not prove authenticity; this tool cannot authenticate audio or temporal deepfakes. The 0.65 high-signal threshold follows the model card; the 0.20 low-signal threshold is a conservative project heuristic. Local question responses are fixed guidance, not generative chat.
+
+The standalone lab supports uploaded images and one or five sampled video frames; the watchdog monitors accessible media and AI disclosures. Safari userscript and cross-origin capture compatibility require device testing. Disable older Sentry scripts before installing this edition. Automated Chromium checks are available in Actions; small labeled control tests are not independent accuracy validation.
+
+---
+
+## Legacy cloud edition (retained for recovery)
+
 # Sentry MK II · RyzeHacks
 
 **A digital watchdog for students who want to check a claim without losing their place.**
