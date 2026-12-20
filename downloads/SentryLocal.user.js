@@ -341,8 +341,8 @@ async function request(x,sample,c,question=''){
     const detector=await loadLocal()
     if(c.signal.aborted)throw Error('Interrupted')
     const im=new Image();im.src='data:image/jpeg;base64,'+sample.image;await im.decode();
-    const n=await detector.score(im),verdict=n>=.65?'High detector signal · unconfirmed':n<=.2?'Low AI signal':'Inconclusive'
-    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. This does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:n>=.65,localScore:n}
+    const n=await detector.score(im),verdict='Experimental · inconclusive'
+    return {verdict,explanation:'Local AI-image model signal: '+Math.round(n*100)+'%. The current detector missed a known generated example during validation. This experimental score does not prove origin or authenticity. '+(x.video?'Only this frame was assessed.':'Verify the original source.'),alert:false,localScore:n}
   })
   localQueue=job.catch(()=>{})
   return job
