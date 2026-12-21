@@ -26,15 +26,26 @@ await upload('known-real-flower.webm');await page.locator('#mode').selectOption(
 assert.equal((statuses.at(-1).details.match(/Frame \d/g)||[]).length,5);
 console.log('CONTROL SCORES',JSON.stringify({synthetic,historical,astronaut,repeat}));
 assert.ok(synthetic>=.9&&historical<=.2&&astronaut<=.2,'Labeled controls did not separate');
-// Verify the watchdog with the same engine and genuine user clicks.
-fs.writeFileSync(path.join(root,'live','watchdog-test.html'),'<html><body><img src="a.jpg" width="640" height="426"><script src="../downloads/SentryLocal.user.js"></script></body></html>');
-const dog=await browser.newPage();
+// Test actual scrolling, closed watchdog panel, and proactive alerts.
+fs.writeFileSync(path.join(root,'live','watchdog-test.html'),'<html><body style="margin:0"><section style="height:1100px"><img src="a.jpg" width="640" height="426"></section><section style="height:1100px"><img src="b.jpg" width="512" height="600"></section><section style="height:1100px"><video src="known-real-flower.webm" width="640" height="360" muted loop playsinline></video></section><script src="../downloads/SentryLocal.user.js"></script></body></html>');
+const dog=await browser.newPage({viewport:{width:1100,height:760}});
 await dog.addInitScript(()=>{const original=Element.prototype.attachShadow;Element.prototype.attachShadow=function(opts){return original.call(this,{...opts,mode:'open'})}});
-dog.on('dialog',d=>d.accept());dog.on('pageerror',e=>console.log('WATCHDOG PAGE ERROR',e.message));dog.on('request',r=>requests.push({method:r.method(),url:r.url()}));
+dog.on('dialog',d=>d.accept());dog.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('WATCHDOG CONSOLE',m.text())});dog.on('pageerror',e=>console.log('WATCHDOG PAGE ERROR',e.message));dog.on('request',r=>requests.push({method:r.method(),url:r.url()}));
 await dog.goto('http://127.0.0.1:'+server.address().port+'/live/watchdog-test.html');
+await dog.bringToFront();
 await dog.locator('#sentry-mk-ii #launch').click();
 await dog.getByRole('button',{name:/Enable vision AI/i}).click();
-await dog.waitForFunction(()=>/Local AI-image model signal:/.test(document.querySelector('#sentry-mk-ii')?.shadowRoot?.querySelector('#log')?.innerText||''),{},{timeout:240000});
-const watchdogText=await dog.locator('#sentry-mk-ii #log').innerText();console.log('WATCHDOG',watchdogText);assert.match(watchdogText,/Local AI-image model signal: (?:9[0-9]|100)%/);
+await dog.locator('#sentry-mk-ii #close').click();
+async function waitDog(pattern,label){
+ try{await dog.waitForFunction(p=>new RegExp(p).test(document.querySelector('#sentry-mk-ii')?.shadowRoot?.querySelector('#status')?.textContent||''),pattern,{timeout:45000});}catch(e){console.log('WATCHDOG DIAGNOSTIC',await dog.evaluate(()=>{const r=document.querySelector('#sentry-mk-ii')?.shadowRoot;return {hidden:document.hidden,status:r?.querySelector('#status')?.textContent,log:r?.querySelector('#log')?.textContent}}));throw e}
+ console.log('WATCHDOG '+label,await dog.locator('#sentry-mk-ii #log').textContent());
+}
+await waitDog('High detector signal','automatic AI image');
+assert.equal(await dog.locator('#sentry-mk-ii #badge').evaluate(e=>e.hidden),false);
+await dog.evaluate(()=>window.scrollTo(0,1100));
+await waitDog('Low AI signal','automatic real image after scroll');
+await dog.evaluate(async()=>{window.scrollTo(0,2200);await document.querySelector('video').play()});
+await waitDog('Low AI signal|Inconclusive|High detector signal','automatic video frame after scroll');
+assert.match(await dog.locator('#sentry-mk-ii #sample').textContent(),/Frame checked at/);
 await dog.close();
 const forbidden=requests.filter(r=>r.method==='POST'||/supabase\.co|api\.groq\.com|sightengine\.com|generativelanguage\.googleapis\.com/.test(r.url));assert.deepEqual(forbidden,[]);console.log('PASS: repeated real neural inference, labeled control separation, five video frames and watchdog, no cloud inference requests. Control checks are not an accuracy benchmark.');}finally{await browser?.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
