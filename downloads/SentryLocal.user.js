@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name Sentry Local — Vision Companion
 // @description On-device AI image scoring, disclosures and local guidance
-// @version 3.2.0
+// @version 3.3.0
 // @match https://*/*
 // @run-at document-end
 // @inject-into content
@@ -114,11 +114,11 @@ function assessment(entry){
   }
   if(entry.state==='High detector signal · unconfirmed'&&percent){
     const detail='\nNo independent visual explanation is available.'
-    return 'The '+unit+' scored '+percent+', meeting the 90% research warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
+    return 'Local AI-image model signal: '+percent+'. The '+unit+' meets the 90% research warning threshold. A score alone can’t rule out editing or a false alarm.'+detail+
       '\nTry this → '+(active.video?'Find the earliest upload and compare the surrounding shots.':'Reverse-search for the earliest credited copy.')
   }
   if(entry.state==='Low AI signal'&&percent){
-    return 'The '+unit+' scored '+percent+', within the low range (20% or less). This can’t prove authenticity.\n'+
+    return 'Local AI-image model signal: '+percent+'. The '+unit+' is within the low range (20% or less). This can’t prove authenticity.\n'+
       'No independent visual explanation is available.\n'+'Try this → Check the earliest upload and its caption.'
   }
   return active.video?original.replace('The signal is mixed.', 'This frame alone can’t tell us whether AI was used.'):original
@@ -185,7 +185,7 @@ function reset(){
   manual=false
   $('#toast').hidden=$('#badge').hidden=true
   if(chatInput)chatInput.value=''
-  bubble('bot',enabled?'Keep a photo or playing clip in view. I’ll check one sample.':'I spot disclosure labels locally. Turn on Vision AI to check a sample and ask about it.')
+  bubble('bot',enabled?'Scroll normally. I automatically check visible photos and playing video frames.':'I spot disclosure labels locally. Turn on Vision AI to check a sample and ask about it.')
   status(enabled?'Looking for media':'Labels only · Vision off')
 }
 settings.onclick=e=>{
@@ -227,10 +227,10 @@ function candidates(){
     if(typeof document.elementsFromPoint==='function'){
       for(const fx of [.2,.5,.8])for(const fy of [.2,.5,.8]){
         const stack=document.elementsFromPoint(left+(right-left)*fx,top+(bottom-top)*fy)
-        const front=stack.find(n=>n.tagName==='VIDEO'||n.tagName==='IMG')
+        const front=stack.find(n=>n===el||n.tagName==='VIDEO'||n.tagName==='IMG')
         probes++;if(front===el)hits++
       }
-      if(!hits)continue
+      if(!hits && probes && document.elementFromPoint(left+(right-left)/2,top+(bottom-top)/2)!==el)continue
     }
     const rank=area*(probes?hits/probes:1)*(video&&!el.paused?1.25:1)/(1+Math.abs((top+bottom)/2-innerHeight/2)/innerHeight)
     list.push({el,key,title,video,rank})
@@ -378,9 +378,10 @@ async function run(x,question=''){
       save(x,data.verdict,data.explanation,sample,data.localScore)
       if(!linked&&(data.alert||data.verdict.startsWith('High')))notify({title:x.title+' · '+data.verdict})
     }
-  }catch{
+  }catch(error){
     if(!valid(x,c))return
-    const reason=!sent?'This site or browser blocked the sample.':c.signal.aborted?'Scan interrupted.':'Local detector unavailable. Try the standalone Sentry Local lab or a desktop browser.'
+    console.warn('Sentry Local scan:',error?.message||String(error));
+    const reason=!sent?'This site or browser blocked the sample.':c.signal.aborted?'Scan interrupted.':'Local detector unavailable. Check browser permissions or retry. '
     if(question){chatInput.value=question;bubble('note',reason+' Your question is saved for retry.')}
     else save(x,'Analysis unavailable',reason+(linked?'':' Check the original source or retry later.'))
   }finally{
